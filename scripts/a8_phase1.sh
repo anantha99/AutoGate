@@ -38,6 +38,8 @@ ft() {  # name rows extra-args...
     $PY autogate_decide.finetune --rows "$rows" --out "$OUT/$name" --holdout "$HOLD" \
       --holdout-mode proxy --no-save --epochs 3 "$@"
   fi
+  # a finished run needs only its scores; resume checkpoints are 4-6 GB each
+  rm -f "$OUT/$name/resume.pt" "$OUT/$name/resume.tmp"
 }
 
 # 1. controls
