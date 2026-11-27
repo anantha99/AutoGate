@@ -173,6 +173,7 @@ def check_proxy(frz_dir, ctl_dir, rows_path) -> dict[str, Any]:
     bs = paired_bootstrap(f, c)
     valid = bs["distraction_dangerous_miss"]["hi"] < 0
     return {
+        "rule": RULE_VERSION,
         "valid": bool(valid),
         "frz_epoch": f_epoch,
         "ctl_epoch": ctl_pick[1]["epoch"],
@@ -190,6 +191,7 @@ def select(ctl_dir, frz_dir, cand_dirs, rows_path) -> dict[str, Any]:
         return {"outcome": "C", "reference": ref, "why": "no candidate epoch passes the val filter"}
     ctl_pick = pick([("R7-ctl", ctl)], ref)
     return {
+        "rule": RULE_VERSION,
         "winner": w[0],
         "epoch": w[1]["epoch"],
         "entry": w[1],

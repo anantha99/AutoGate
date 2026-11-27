@@ -208,8 +208,10 @@ has. Goal rows count once per utterance, like every other row.
    - **Val filter:** val SWE (proxy rows removed) no worse than R7-ctl's
      best epoch + 0.03, and val critical miss no worse than R7-ctl's +1
      point.
-   - Among epochs that pass, take the lowest proxy critical miss. Break
-     ties (within 1 point) by the lower proxy SWE.
+   - Among epochs that pass, take the lowest proxy **distraction dangerous
+     miss**. Break ties (within 1 point) by the lower proxy critical miss,
+     then the lower proxy SWE. *(Amended 2026-11-27; the first rule used
+     proxy critical miss. See "Amendment" below.)*
    - Between R7a and R7b, the same rule picks the winner.
 5. Run a **second fine-tune seed** of R7-ctl and of the winner, with the
    same epochs. Outcome A is checked on both seeds.
@@ -221,9 +223,23 @@ narrow.
 
 | outcome | condition | next |
 | --- | --- | --- |
-| A | On both seeds: the winner beats R7-ctl on proxy critical miss and proxy SWE (95% interval of the difference excludes 0), and is no worse than R7-frz on either | Phase 2 |
+| A | On both seeds: the winner beats R7-ctl on proxy distraction dangerous miss (95% interval of the difference below 0), and its proxy critical miss and SWE are no worse than R7-ctl's (point estimates). The comparison with R7-frz is reported | Phase 2 |
 | B | a winner passes the val filter but misses A | stop: A6 does not fix the collapse for this encoder. Log it; R5 decides whether A6 helps at all |
 | C | nothing passes the val filter | stop and ask the owner |
+
+**Amendment (2026-11-27, owner's decision).** The proxy validity check
+failed under the first rule. It required the frozen control to beat
+R7-ctl on both proxy critical miss and distraction dangerous miss. The
+proxy reproduces A7's distraction collapse: frozen minus fine-tuned is
+-27 points (interval -30 to -25). It does not reproduce a critical-miss
+gap: -0.2 points (interval -12 to +14), because the frozen encoder fails
+one restricted proxy intent (disable_lane_assist, 69% against 38%).
+
+Selection and outcome A therefore judge proxy distraction dangerous miss,
+the gap A6 was built for. Proxy critical miss and SWE are only required to
+be no worse than R7-ctl's, and validity needs only the distraction
+condition. The change was made after seeing the two controls and before
+any A6 run. Every output names the rule version.
 
 ### Phase 2: final model (R7)
 
