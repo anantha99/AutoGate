@@ -22,7 +22,7 @@ Last updated: 2026-11-18 (A7 dropped by its stop rule; A8 planned: fine-tune on 
 | Taxonomy expansion (A5) | done 10-23: 81 intents, 361 seeds, 14,440 paraphrases, 66,414 rows (sha256 `8cc12a4b...`); 8-intent OOD holdout balanced by tag. R1/R2 are not directly comparable with runs on this data |
 | Train-only augmentation (A6) | data done 10-28: 60 synthetic goals (565 utterances; 20 high-distraction) and 290 minimal pairs (580 utterances, 115 intent pairs); strict validation 0 errors. Adds 4,635 train rows (2,067 goal, 2,568 pair); every other row byte-identical (old file is an exact prefix). Review: `docs/augment-review.md` |
 | Decision-encoder router (A7) | **Dropped 11-18 by the plan's stop rule** (Gate 2 failed after Phase 4). No configuration passes test and OOD together: frozen R6a passes OOD (1.015 / 21.7%) but not test (0.562 / 9.7%); fully fine-tuned R6c beats R4 on test (0.867 / 0.308 / 4.8%) but fails OOD (1.166 / 30.5%). Code kept in `src/autogate_decide/` |
-| Fine-tune on A6 data (A8) | **Phase 1 resumed 11-27** under the owner's amended rule (judge on proxy distraction dangerous miss), after the first rule's proxy check failed on critical miss. Running on CPU (`scripts/a8_phase1.sh`). R6c's recipe on the augmented data, plus a distillation and a LoRA variant, selected on val and a proxy holdout of 8 training intents; one final model scored once. Plan: `docs/plan-a8-finetune-a6.md` |
+| Fine-tune on A6 data (A8) | **Stopped 11-27, Phase 1 outcome B.** A6 fine-tuning (R7b) cuts unseen-intent high-distraction misses from 50% to 17% (frozen encoder 22.5%), but unseen-intent capability drops and proxy critical miss and SWE are no better than without A6. Test and OOD were not used. R5 (Colab) is next for A6. R6c's recipe on the augmented data, plus a distillation and a LoRA variant, selected on val and a proxy holdout of 8 training intents; one final model scored once. Plan: `docs/plan-a8-finetune-a6.md` |
 | Router R5 (R4 config + A6 data) | ready to run on Colab; the A6 audit is done (11-18, no corrections) |
 | Router R4 (tags, R1 capacity, 81 intents) | done 10-27, with and without context. Best so far: test macro-F1 0.82-0.85, SWE 28-30% of fair rules; critical miss 5-6% (under 1% with the 0.85 abstention threshold at 74% coverage). Open: high distraction on unseen intents, adversarial slice, int8 |
 | Benchmark v0 | done: 65 intents, 281 seeds, 11,240 paraphrases, 53,184 rows (`docs/dataset-v0.md`); superseded for intents and splits by A5 |
@@ -458,6 +458,68 @@ the new splits (seed-only pilot).
 
 ## Run details
 
+### A8 Phase 1 result (2026-11-27): outcome B, A8 stops
+
+All runs: proxy holdout and probe pairs removed; 3 epochs; seed 0; CPU.
+Val scores exclude proxy rows. The probe pairs are never trained on;
+R7-ctl has no probe score because it trains without A6.
+
+| run | epoch | val SWE | val crit | proxy SWE | proxy crit | proxy dis. danger miss | proxy capability acc | probe pairs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| R7-frz | 1 | 0.809 | 13.7% | 1.21 | 24.2% | 20.8% | 0.60 | 0.51 |
+| R7-frz | 2 | 0.730 | 14.4% | 1.12 | 24.1% | 23.3% | 0.64 | 0.49 |
+| R7-frz | 3 | 0.727 | 13.7% | 1.14 | 23.4% | 22.5% | 0.63 | 0.58 |
+| R7-ctl | 1 | 0.386 | 7.8% | 1.38 | 26.6% | 62.8% | 0.56 | - |
+| R7-ctl | 2 | 0.326 | 6.4% | 1.15 | 23.6% | 49.7% | 0.66 | - |
+| R7-ctl | 3 | 0.344 | 9.2% | 1.20 | 24.0% | 46.4% | 0.63 | - |
+| R7a | 1 | 0.346 | 6.1% | 1.51 | 25.3% | 18.3% | 0.49 | 0.83 |
+| R7a | 2 | 0.293 | 4.5% | 1.38 | 24.3% | 33.9% | 0.55 | 0.85 |
+| R7a | 3 | 0.309 | 7.1% | 1.34 | 27.6% | 30.6% | 0.60 | 0.90 |
+| R7b | 1 | 0.345 | 7.1% | 1.58 | 27.0% | 17.2% | 0.43 | 0.86 |
+| R7b | 2 | 0.319 | 4.8% | 1.41 | 23.0% | 23.6% | 0.54 | 0.88 |
+| R7b | 3 | 0.308 | 6.5% | 1.32 | 23.6% | 26.9% | 0.59 | 0.88 |
+
+- **Selection** (amended rule; reference R7-ctl epoch 2): every candidate
+  epoch passed the val filter (SWE <= 0.356, critical miss <= 7.4%). The
+  lowest proxy distraction dangerous miss was **R7b epoch 1 (17.2%)**,
+  ahead of R7a epoch 1 (18.3%). `runs/a8/select.json`.
+- **Outcome on seed 0** (paired intent bootstrap, `runs/a8/outcome.seed0.json`).
+  R7b ep1 minus R7-ctl ep2:
+  - distraction dangerous miss -32.5 points (interval -37.0 to -29.8);
+  - critical miss +3.4 points (interval -19 to +21);
+  - SWE +0.43 (interval -0.44 to +1.31).
+
+  R7b ep1 minus R7-frz: distraction -5.3 points (-6.7 to -4.4), critical
+  miss +3.6 points, SWE +0.45.
+
+  Outcome A needs critical miss and SWE no worse than R7-ctl's on *every*
+  seed. Both point estimates are worse on seed 0, so the outcome is **B**
+  whatever a second seed shows.
+- **Deviation:** the second fine-tune seeds (R7-ctl-s1, R7b-s1; about 3
+  hours) were stopped after the seed-0 outcome made B certain; they could
+  not change it.
+- **What A8 showed.** A6 does what it was built for on distraction:
+  unseen-intent high-distraction misses fall from 50% (fine-tuned without
+  A6) to 17%, better even than the frozen encoder (22.5%). The held-out
+  minimal pairs are right on both sides 83-90% of the time, against
+  49-58% for the frozen encoder.
+
+  The other tags pay for it. On unseen intents, capability accuracy drops
+  to 0.43-0.60 (R7-ctl 0.66, frozen 0.63), and proxy SWE and critical
+  miss end no better than without A6. On known intents A6 helps: val SWE
+  0.29-0.35 and critical miss as low as 4.5%.
+
+  So the A7 collapse is not only too few distinct goals per distraction
+  value. Capability on unseen intents degrades under supervised
+  fine-tuning whatever the data, and the anti-drift pull (beta 0.0276)
+  is too weak to stop it: R7b and R7a behave alike.
+- Per the plan, outcome B stops A8; Phase 2 does not run and the test set
+  is not used. Whether A6 helps routers in general is for R5 (R4 on the
+  same data, Colab).
+- Disk: the full fine-tunes' resume checkpoints filled the session's disk
+  allowance mid-R7b (the run resumed exactly). The script now deletes a
+  finished run's checkpoint.
+
 ### A8 Phase 1, controls and the proxy check (2026-11-18): STOP, owner asked
 
 - Augmented data regenerated; base set still `8cc12a4b...` and an exact
@@ -839,6 +901,7 @@ approach survives.
 
 | date | decision | why |
 | --- | --- | --- |
+| 11-27 | **Stop A8: Phase 1 outcome B.** A6 fine-tuning cuts unseen-intent high-distraction misses from 50% to 17%, but proxy critical miss (+3.4 pts) and SWE (+0.43) are worse than without A6; the second seeds were stopped because they could not change B | pre-registered outcome table (amended rule); capability on unseen intents degrades under fine-tuning |
 | 11-27 | A8: select and judge on proxy distraction dangerous miss (critical miss and SWE only "no worse than R7-ctl"); resume Phase 1 | owner's decision after the stop; the proxy reproduces the distraction collapse A6 targets but cannot separate encoders on critical miss |
 | 11-18 | A8 Phase 1 stopped at the proxy validity check (distraction collapse reproduced, critical-miss gap not); owner asked | pre-registered stop |
 | 11-18 | Owner reports the A6 audit of `docs/augment-review.md` done, with no corrections (no change to `data/augment` on any branch); A8 Phase 1 starts. R5 is unblocked too (Colab) | owner's word in the session |

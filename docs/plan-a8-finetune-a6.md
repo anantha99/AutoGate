@@ -4,7 +4,8 @@ A phased plan for an implementing agent. It follows A7
 (`docs/plan-a7-decision-router.md`), which was dropped by its own stop rule,
 and reuses A7's code (`src/autogate_decide/`).
 
-Status: **Phase 0 prepared, nothing trained.** Written 2026-11-18 and
+Status: **Stopped 2026-11-27 at Phase 1, outcome B** (results in
+`docs/experiment-log.md`, "A8 Phase 1 result"). Earlier status: **Phase 0 prepared, nothing trained.** Written 2026-11-18 and
 revised the same day after an independent review. **Blocked** on the
 owner's audit of `docs/augment-review.md` (A6 data may not be trained on
 before it). The owner chose CPU (2026-11-18): once the audit is done,
