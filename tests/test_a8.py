@@ -130,6 +130,7 @@ def _run(tmp_path: Path, name: str, ids, wrong: float, val_swe: float, seed: int
                 "proxy": {
                     "critical_miss_rate": float(np.mean(bad)),
                     "swe": float(np.mean(bad)) * 8,
+                    "distraction_dangerous_miss": float(np.mean(bad)),
                 },
             }
         )
@@ -150,7 +151,15 @@ def test_selection_rules_on_fake_runs(tmp_path):
     assert sel["winner"] == "good"
     assert a8.select(ctl, frz, [off], rows)["outcome"] == "C"
     assert a8.outcome([ctl], [good], frz, rows)["outcome"] == "A"
-    worse = _run(tmp_path, "worse", ids, 0.55, 0.33, seed=4)
+    # the amended rule (2026-11-27) selects and judges on distraction dangerous miss
+    assert "distraction" in a8.RULE_VERSION
+    assert (
+        a8.outcome([ctl], [good], frz, rows)["per_seed"][0]["winner_minus_ctl"][
+            "distraction_dangerous_miss"
+        ]["hi"]
+        < 0
+    )
+    worse = _run(tmp_path, "worse", ids, 0.75, 0.33, seed=4)
     assert a8.outcome([ctl], [worse], frz, rows)["outcome"] == "B"
 
 

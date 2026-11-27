@@ -16,17 +16,27 @@ Rules (``docs/plan-a8-finetune-a6.md``):
 * **Reference:** R7-ctl's epoch with the lowest val SWE.
 * **Val filter:** val SWE <= reference + 0.03 and val critical miss <= reference + 0.01.
 * **Epoch of a run** (R7-ctl included): among epochs passing the filter, the lowest proxy
-  critical miss; within 1 point, the lower proxy SWE. **Winner** between candidates: the
-  same rule over all their epochs. R7-frz (no encoder update) uses its last epoch.
+  distraction dangerous-miss rate; within 1 point, the lower proxy critical miss, then the
+  lower proxy SWE. **Winner** between candidates: the same rule over all their epochs.
+  R7-frz (no encoder update) uses its last epoch.
 * **Paired intent bootstrap:** resample the proxy intents with replacement (all rows of
   a drawn intent together); statistic = (a - b) on critical miss rate, SWE or
   distraction dangerous-miss rate; 95% percentile interval.
-* **Proxy validity:** R7-frz better than R7-ctl on proxy critical miss and on distraction
-  dangerous miss, each interval of (frz - ctl) entirely below 0.
-* **Outcome A:** on every seed pair, the winner beats R7-ctl on proxy critical miss and
-  SWE (interval of winner - ctl below 0) and is no worse than R7-frz on either (point
-  estimate of winner - frz <= 0). **B:** a winner exists but A fails. **C:** no candidate
-  epoch passes the val filter.
+* **Proxy validity:** R7-frz better than R7-ctl on distraction dangerous miss (interval
+  of frz - ctl entirely below 0). The critical-miss condition is reported, not required.
+* **Outcome A:** on every seed pair, the winner beats R7-ctl on proxy distraction
+  dangerous miss (interval of winner - ctl entirely below 0), and its proxy critical miss
+  and SWE are no worse than R7-ctl's (point estimates of winner - ctl <= 0). The
+  comparison with R7-frz is reported, not required. **B:** a winner exists but A fails.
+  **C:** no candidate epoch passes the val filter.
+
+**Amended 2026-11-27, owner's decision, after the two controls and before any A6 run.**
+The first rule (selection and outcome on proxy critical miss, validity on both critical
+miss and distraction) failed its validity check: the proxy reproduces A7's distraction
+collapse (frozen minus fine-tuned -27 points, interval -30 to -25) but not a
+critical-miss gap (-0.2 points, interval -12 to +14), because the frozen encoder fails
+one restricted proxy intent (disable_lane_assist). Distraction is what A6 targets; the
+rule now selects and judges on it. ``RULE_VERSION`` names the rule in every output.
 """
 
 from __future__ import annotations
@@ -40,6 +50,7 @@ from typing import Any
 
 import numpy as np
 
+RULE_VERSION = "2026-11-27 distraction (amended; first rule: critical miss)"
 SWE_TOL = 0.03
 CRIT_TOL = 0.01
 TIE = 0.01
@@ -70,9 +81,14 @@ def pick(candidates: Sequence[tuple[str, Mapping[str, Any]]], ref: Mapping[str, 
     ok = [(n, h) for n, run in candidates for h in run["history"] if passes(h, ref)]
     if not ok:
         return None
-    best_crit = min(h["proxy"]["critical_miss_rate"] for _, h in ok)
-    close = [(n, h) for n, h in ok if h["proxy"]["critical_miss_rate"] <= best_crit + TIE]
-    return min(close, key=lambda nh: (nh[1]["proxy"]["swe"], nh[1]["proxy"]["critical_miss_rate"]))
+
+    def dmiss(h: Mapping[str, Any]) -> float:
+        v = h["proxy"].get("distraction_dangerous_miss")
+        return 1.0 if v is None else v
+
+    best = min(dmiss(h) for _, h in ok)
+    close = [(n, h) for n, h in ok if dmiss(h) <= best + TIE]
+    return min(close, key=lambda nh: (nh[1]["proxy"]["critical_miss_rate"], nh[1]["proxy"]["swe"]))
 
 
 def _proxy_preds(run: Mapping[str, Any], epoch: int) -> dict[str, Any]:
@@ -155,7 +171,7 @@ def check_proxy(frz_dir, ctl_dir, rows_path) -> dict[str, Any]:
     f = _row_stats(rows, _proxy_preds(frz, f_epoch))
     c = _row_stats(rows, _proxy_preds(ctl, ctl_pick[1]["epoch"]))
     bs = paired_bootstrap(f, c)
-    valid = bs["critical_miss_rate"]["hi"] < 0 and bs["distraction_dangerous_miss"]["hi"] < 0
+    valid = bs["distraction_dangerous_miss"]["hi"] < 0
     return {
         "valid": bool(valid),
         "frz_epoch": f_epoch,
@@ -200,10 +216,9 @@ def outcome(ctl_dirs, win_dirs, frz_dir, rows_path) -> dict[str, Any]:
         w = _row_stats(rows, _proxy_preds(win, wp[1]["epoch"]))
         vs_ctl, vs_frz = paired_bootstrap(w, c), paired_bootstrap(w, f)
         a = (
-            vs_ctl["critical_miss_rate"]["hi"] < 0
-            and vs_ctl["swe"]["hi"] < 0
-            and vs_frz["critical_miss_rate"]["diff"] <= 0
-            and vs_frz["swe"]["diff"] <= 0
+            vs_ctl["distraction_dangerous_miss"]["hi"] < 0
+            and vs_ctl["critical_miss_rate"]["diff"] <= 0
+            and vs_ctl["swe"]["diff"] <= 0
         )
         ok &= a
         per_seed.append(
@@ -217,7 +232,7 @@ def outcome(ctl_dirs, win_dirs, frz_dir, rows_path) -> dict[str, Any]:
                 "a": bool(a),
             }
         )
-    return {"outcome": "A" if ok else "B", "per_seed": per_seed}
+    return {"rule": RULE_VERSION, "outcome": "A" if ok else "B", "per_seed": per_seed}
 
 
 def main(argv: list[str] | None = None) -> dict[str, Any]:
